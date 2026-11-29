@@ -10,6 +10,15 @@ import { recordarVehiculo } from '../services/placa.js';
 import { storage, dataUrlToBuffer } from '../services/storage.js';
 import { generarActa, numeroTexto } from '../services/acta.js';
 import { enviarCorreo } from '../services/mailer.js';
+import { avisos } from '../services/notificaciones.js';
+
+// Lee { lat, lng, placeId } enviado por el buscador de direcciones (o null)
+function leerUbicacion(u) {
+  if (!u || typeof u !== 'object') return null;
+  const lat = Number(u.lat), lng = Number(u.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng, placeId: String(u.placeId || '').slice(0, 300) };
+}
 
 const r = Router();
 r.use(requireAuth);
@@ -112,6 +121,7 @@ r.post('/:id/iniciar', requireRole('conductor'), async (req, res) => {
   s.inicio = { fecha: new Date(), inspeccion: leerInspeccion(req.body) };
   s.estado = 'en_curso';
   await s.save();
+  avisos.iniciado(s);
   res.json(s);
 });
 
@@ -122,6 +132,7 @@ r.post('/:id/finalizar', requireRole('conductor'), async (req, res) => {
   s.fin = { fecha: new Date(), inspeccion: leerInspeccion(req.body) };
   s.estado = 'finalizado';
   await s.save();
+  avisos.finalizado(s);
   res.json(s);
 });
 
@@ -145,6 +156,7 @@ r.post('/:id/conformidad', requireRole('conductor'), async (req, res) => {
   // «Con observaciones» si la nota es baja o no lo recomendaría
   s.estado = calificacion <= 3 || !b.recomienda ? 'con_observaciones' : 'conforme';
   await s.save();
+  avisos.conformidad(s);
   await emitirActa(s);
   res.json(s);
 });
@@ -187,6 +199,80 @@ r.get('/', requireRole('admin'), async (req, res) => {
   res.json({ items: list, conteo: Object.fromEntries(conteo.map((c) => [c._id, c.n])) });
 });
 
+// Límites del día en hora de Lima (UTC-5, sin horario de verano)
+function diaLima(offsetDias = 0) {
+  const ahoraLima = new Date(Date.now() - 5 * 3600000);
+  const inicio = new Date(Date.UTC(ahoraLima.getUTCFullYear(), ahoraLima.getUTCMonth(), ahoraLima.getUTCDate() + offsetDias, 5, 0, 0));
+  return { inicio, fin: new Date(inicio.getTime() + 24 * 3600000) };
+}
+
+// Resumen para el panel de inicio del administrador
+r.get('/agenda/resumen', requireRole('admin'), async (_req, res) => {
+  const hoy = diaLima(0);
+  const hace30 = new Date(Date.now() - 30 * 24 * 3600000);
+  const hace7 = diaLima(-6).inicio;
+
+  const [porEstadoHoy, agendaHoy, sinAsignar, enCursoAhora, satisf, distrib, comentarios, serie] = await Promise.all([
+    Servicio.aggregate([
+      { $match: { programadoPara: { $gte: hoy.inicio, $lt: hoy.fin }, estado: { $ne: 'cancelado' } } },
+      { $group: { _id: '$estado', n: { $sum: 1 } } },
+    ]),
+    Servicio.find({ programadoPara: { $gte: hoy.inicio, $lt: hoy.fin }, estado: { $ne: 'cancelado' } })
+      .sort({ programadoPara: 1 }).limit(30).populate(POPULATE),
+    Servicio.countDocuments({ estado: 'programado' }),
+    Servicio.find({ estado: 'en_curso' }).sort({ 'inicio.fecha': 1 }).limit(10).populate(POPULATE),
+    Servicio.aggregate([
+      { $match: { 'conformidad.fecha': { $gte: hace30 } } },
+      { $group: {
+        _id: null,
+        total: { $sum: 1 },
+        promedio: { $avg: '$conformidad.calificacion' },
+        recomiendan: { $sum: { $cond: ['$conformidad.recomienda', 1, 0] } },
+        conObservaciones: { $sum: { $cond: [{ $eq: ['$estado', 'con_observaciones'] }, 1, 0] } },
+      } },
+    ]),
+    Servicio.aggregate([
+      { $match: { 'conformidad.fecha': { $gte: hace30 } } },
+      { $group: { _id: '$conformidad.calificacion', n: { $sum: 1 } } },
+    ]),
+    Servicio.find({ 'conformidad.comentarios': { $nin: ['', null] } })
+      .sort({ 'conformidad.fecha': -1 }).limit(5).populate(POPULATE)
+      .select('numero cliente.nombre conformidad estado conductor'),
+    Servicio.aggregate([
+      { $match: { programadoPara: { $gte: hace7, $lt: hoy.fin }, estado: { $ne: 'cancelado' } } },
+      { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$programadoPara', timezone: '-05:00' } }, n: { $sum: 1 } } },
+    ]),
+  ]);
+
+  const conteoHoy = Object.fromEntries(porEstadoHoy.map((e) => [e._id, e.n]));
+  const s = satisf[0] || { total: 0, promedio: null, recomiendan: 0, conObservaciones: 0 };
+  const dias = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = diaLima(-i).inicio;
+    const key = new Date(d.getTime() - 5 * 3600000).toISOString().slice(0, 10);
+    dias.push({ fecha: key, n: serie.find((x) => x._id === key)?.n || 0 });
+  }
+
+  res.json({
+    hoy: {
+      total: Object.values(conteoHoy).reduce((a, b) => a + b, 0),
+      porEstado: conteoHoy,
+    },
+    sinAsignar,
+    enCurso: enCursoAhora,
+    agendaHoy,
+    satisfaccion: {
+      total: s.total,
+      promedio: s.promedio ? Math.round(s.promedio * 10) / 10 : null,
+      recomiendanPct: s.total ? Math.round((s.recomiendan / s.total) * 100) : null,
+      conObservaciones: s.conObservaciones,
+      distribucion: [1, 2, 3, 4, 5].map((n) => ({ nota: n, n: distrib.find((d) => d._id === n)?.n || 0 })),
+    },
+    comentarios,
+    ultimos7Dias: dias,
+  });
+});
+
 r.get('/agenda/disponibilidad', requireRole('admin'), async (req, res) => {
   const { conductor, fecha } = req.query;
   if (!conductor || !fecha) throw badRequest('Indica conductor y fecha');
@@ -222,12 +308,16 @@ r.post('/', requireRole('admin'), async (req, res) => {
     duracionMin,
     origen: campo(b, 'origen', 'lugar de origen'),
     destino: campo(b, 'destino', 'lugar de destino'),
+    origenUbicacion: leerUbicacion(b.origenUbicacion),
+    destinoUbicacion: leerUbicacion(b.destinoUbicacion),
     notas: String(b.notas || ''),
     conductor: conductor?._id || null,
     estado: conductor ? 'asignado' : 'programado',
+    asignadoEn: conductor ? new Date() : null,
     creadoPor: req.user._id,
   });
   await recordarVehiculo(vehiculo, cliente);
+  if (s.conductor) avisos.asignado(s);
   res.status(201).json(await s.populate(POPULATE));
 });
 
@@ -240,13 +330,20 @@ r.patch('/:id', requireRole('admin'), async (req, res) => {
     for (const k of ['marca', 'modelo', 'color']) if (typeof b.vehiculo[k] === 'string') s.vehiculo[k] = b.vehiculo[k].trim();
     if (b.vehiculo.placa) s.vehiculo.placa = normalizarPlaca(b.vehiculo.placa);
   }
+  const antes = { prog: s.programadoPara?.getTime(), origen: s.origen, destino: s.destino };
   for (const k of ['origen', 'destino', 'notas']) if (typeof b[k] === 'string') s[k] = b[k].trim();
+  if ('origenUbicacion' in b) s.origenUbicacion = leerUbicacion(b.origenUbicacion);
+  if ('destinoUbicacion' in b) s.destinoUbicacion = leerUbicacion(b.destinoUbicacion);
   if (b.programadoPara) s.programadoPara = new Date(b.programadoPara);
   if (b.duracionMin) s.duracionMin = Math.max(15, Number(b.duracionMin));
+  const conductorAnterior = s.conductor?._id || s.conductor || null;
+  let cambioConductor = false;
   if ('conductor' in b) {
     const c = await validarConductor(b.conductor);
+    cambioConductor = String(c?._id || '') !== String(conductorAnterior || '');
     s.conductor = c?._id || null;
     s.estado = c ? 'asignado' : 'programado';
+    if (cambioConductor) s.asignadoEn = c ? new Date() : null;
   }
   if (s.conductor) {
     const cruce = await buscarCruce({ conductorId: s.conductor._id || s.conductor, inicio: s.programadoPara, duracionMin: s.duracionMin, excluirId: s._id });
@@ -254,7 +351,14 @@ r.patch('/:id', requireRole('admin'), async (req, res) => {
   }
   await s.save();
   await recordarVehiculo(s.vehiculo, s.cliente);
-  res.json(await s.populate(POPULATE));
+  await s.populate(POPULATE);
+  if (cambioConductor) {
+    if (conductorAnterior) avisos.quitado(s, conductorAnterior);
+    if (s.conductor) avisos.asignado(s);
+  } else if (s.conductor && (antes.prog !== s.programadoPara?.getTime() || antes.origen !== s.origen || antes.destino !== s.destino)) {
+    avisos.actualizado(s);
+  }
+  res.json(s);
 });
 
 r.post('/:id/cancelar', requireRole('admin'), async (req, res) => {
@@ -263,6 +367,7 @@ r.post('/:id/cancelar', requireRole('admin'), async (req, res) => {
   s.estado = 'cancelado';
   s.canceladoMotivo = String(req.body?.motivo || '');
   await s.save();
+  if (s.conductor) avisos.cancelado(s);
   res.json(s);
 });
 

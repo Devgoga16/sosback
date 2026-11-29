@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.js';
 import conductoresRoutes from './routes/conductores.js';
 import serviciosRoutes from './routes/servicios.js';
 import otrosRoutes from './routes/otros.js';
+import notificacionesRoutes from './routes/notificaciones.js';
 
 export function crearApp() {
   const app = express();
@@ -22,6 +23,7 @@ export function crearApp() {
   app.use('/api/auth', authRoutes);
   app.use('/api/conductores', conductoresRoutes);
   app.use('/api/servicios', serviciosRoutes);
+  app.use('/api/notificaciones', notificacionesRoutes);
   app.use('/api', otrosRoutes);
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));

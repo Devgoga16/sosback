@@ -26,6 +26,15 @@ const inspeccionSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const ubicacionSchema = new mongoose.Schema(
+  {
+    lat: { type: Number, min: -90, max: 90, required: true },
+    lng: { type: Number, min: -180, max: 180, required: true },
+    placeId: { type: String, default: '' },
+  },
+  { _id: false },
+);
+
 const conformidadSchema = new mongoose.Schema(
   {
     fecha: { type: Date, default: Date.now },
@@ -57,9 +66,13 @@ const servicioSchema = new mongoose.Schema(
     duracionMin: { type: Number, default: 120, min: 15 },
     origen: { type: String, required: true, trim: true },
     destino: { type: String, required: true, trim: true },
+    // Coordenadas elegidas en el buscador de direcciones (para el mapa y la navegación)
+    origenUbicacion: { type: ubicacionSchema, default: null },
+    destinoUbicacion: { type: ubicacionSchema, default: null },
     notas: { type: String, trim: true, default: '' },
     conductor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     estado: { type: String, enum: ESTADOS, default: 'programado', index: true },
+    asignadoEn: { type: Date, default: null },
     inicio: {
       fecha: { type: Date, default: null },
       inspeccion: { type: inspeccionSchema, default: null },

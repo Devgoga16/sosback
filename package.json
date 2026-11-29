@@ -13,7 +13,8 @@
     "start": "node --env-file-if-exists=.env src/index.js",
     "seed": "node --env-file-if-exists=.env scripts/seed.js",
     "verificar": "node --env-file-if-exists=.env scripts/verificar.js",
-    "correo:prueba": "node --env-file-if-exists=.env scripts/correo-prueba.js"
+    "correo:prueba": "node --env-file-if-exists=.env scripts/correo-prueba.js",
+    "demo": "node --env-file-if-exists=.env scripts/demo.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1179.0",
