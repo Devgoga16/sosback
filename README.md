@@ -46,9 +46,22 @@ Necesitas MongoDB en `MONGODB_URI` (por defecto `mongodb://127.0.0.1:27017/sos`)
 | POST | `/api/uploads` | todos | Subir foto (campo `archivo`) |
 | GET | `/api/vehiculos/placa/:placa` | admin | Autocompletar datos por placa |
 
-## Imágenes (Cloudflare más adelante)
+## Imágenes (Cloudflare R2)
 
-Las fotos, firmas y actas pasan por `src/services/storage.js`. Hoy se guardan en `uploads/` (`STORAGE_DRIVER=local`). Para Cloudflare R2 se agrega un driver con la misma función `save(buffer, { folder, ext, contentType })` que devuelva la URL pública; el resto del código no cambia.
+Las fotos, firmas y actas pasan por `src/services/storage.js`:
+
+- `STORAGE_DRIVER=local`: se guardan en `uploads/` (desarrollo).
+- `STORAGE_DRIVER=r2`: se suben a Cloudflare R2 con las variables `R2_*`. El bucket necesita acceso público (URL `r2.dev` o dominio propio) en `R2_PUBLIC_BASE_URL` para que las fotos se vean en la app.
+
+Los nombres de archivo son aleatorios de 128 bits, así que las URLs no se pueden adivinar.
+
+## Verificar la configuración
+
+```bash
+npm run verificar
+```
+
+Comprueba la conexión a MongoDB, las credenciales del correo (sin enviar nada) y sube, lee y borra un archivo de prueba en el almacenamiento, sin mostrar claves.
 
 ## Consulta por placa
 

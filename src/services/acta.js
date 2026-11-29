@@ -27,8 +27,8 @@ const COMB = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto' };
 
 async function imagenBuffer(url) {
   if (!url) return null;
-  const local = storage.localPath?.(url);
-  if (local && fs.existsSync(local)) return fs.readFileSync(local);
+  const propio = await storage.read(url);
+  if (propio) return propio;
   try {
     const r = await fetch(url);
     if (r.ok) return Buffer.from(await r.arrayBuffer());

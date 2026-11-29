@@ -10,6 +10,13 @@ export const config = {
   publicUrl: (env.PUBLIC_URL || `http://localhost:${env.PORT || 4000}`).replace(/\/$/, ''),
   storageDriver: env.STORAGE_DRIVER || 'local',
   uploadDir: env.UPLOAD_DIR || 'uploads',
+  r2: {
+    accountId: env.R2_ACCOUNT_ID || '',
+    accessKeyId: env.R2_ACCESS_KEY_ID || '',
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY || '',
+    bucket: env.R2_BUCKET || '',
+    publicBaseUrl: (env.R2_PUBLIC_BASE_URL || '').replace(/\/$/, ''),
+  },
   smtp: {
     host: env.SMTP_HOST || '',
     port: Number(env.SMTP_PORT || 587),

@@ -13,6 +13,13 @@ if (config.smtp.host) {
 
 export const correoConfigurado = () => Boolean(transport);
 
+// Comprueba la conexión y el usuario SMTP sin enviar ningún correo
+export async function verificarCorreo() {
+  if (!transport) return { ok: false, motivo: 'SMTP no configurado' };
+  await transport.verify();
+  return { ok: true };
+}
+
 // Envía un correo. Sin SMTP configurado, no envía y devuelve { enviado: false }.
 export async function enviarCorreo({ to, subject, text, html, attachments }) {
   if (!transport) {
