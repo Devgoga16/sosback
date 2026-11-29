@@ -15,6 +15,25 @@ npm run dev               # http://localhost:4000 (se reinicia al guardar)
 
 Necesitas MongoDB en `MONGODB_URI` (por defecto `mongodb://127.0.0.1:27017/sos`).
 
+## Despliegue en servidor
+
+Con Docker (incluye `Dockerfile`):
+
+```bash
+docker build -t sosback .
+docker run -d --name sosback -p 4000:4000 --env-file .env --restart unless-stopped sosback
+```
+
+Sin Docker: `npm ci --omit=dev` y `npm start` (por ejemplo con PM2).
+
+En producción revisa estas variables del `.env`:
+
+- `JWT_SECRET`: obligatoria, cadena larga y aleatoria.
+- `CORS_ORIGIN`: el dominio del frontend en Vercel (puedes poner varios separados por comas).
+- `PUBLIC_URL`: la URL pública de esta API.
+- Ponla detrás de HTTPS (Nginx, Caddy, Traefik o el proxy de tu panel).
+- Ejecuta `npm run seed` una sola vez para crear el administrador, y `npm run verificar` para probar las conexiones.
+
 ## Flujo del servicio
 
 `programado` → `asignado` → `en_curso` → `finalizado` → `conforme` / `con_observaciones` (o `cancelado`)
