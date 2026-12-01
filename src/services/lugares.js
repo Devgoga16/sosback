@@ -1,26 +1,30 @@
 // Búsqueda de direcciones para el formulario del servicio.
-// - Con GOOGLE_MAPS_API_KEY: Google Places API (New), lo más preciso en Perú.
+// - Con GOOGLE_MAPS_API_KEY: Google Places API (New), lo más preciso en Perú (pide tarjeta).
+// - Con GEOAPIFY_API_KEY: Geoapify, gratis sin tarjeta (3,000 consultas al día).
 // - Sin clave: Photon (OpenStreetMap), gratis y sin registro, menos preciso.
 const KEY = process.env.GOOGLE_MAPS_API_KEY || '';
+const GEOAPIFY = process.env.GEOAPIFY_API_KEY || '';
 const LIMA = { lat: -12.0464, lng: -77.0428 };
 
-export const proveedorLugares = () => (KEY ? 'google' : 'osm');
+export const proveedorLugares = () => (KEY ? 'google' : GEOAPIFY ? 'geoapify' : 'osm');
 
 export async function buscarLugares(q, sesion) {
   const texto = String(q || '').trim();
   if (texto.length < 3) return [];
-  return KEY ? buscarGoogle(texto, sesion) : buscarPhoton(texto);
+  if (KEY) return buscarGoogle(texto, sesion);
+  if (GEOAPIFY) return buscarGeoapify(texto);
+  return buscarPhoton(texto);
 }
 
 export async function detalleLugar(id, sesion) {
   if (!KEY) return null; // Photon ya devuelve coordenadas en la búsqueda
   const url = `https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=es${sesion ? `&sessionToken=${encodeURIComponent(sesion)}` : ''}`;
-  const r = await fetch(url, { headers: { 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': 'id,formattedAddress,location,displayName' } });
+  const r = await fetch(url, { headers: { 'X-Goog-Api-Key': KEY, 'X-Goog-FieldMask': 'id,formattedAddress,location' } });
   if (!r.ok) throw new Error(`Google Places ${r.status}`);
   const d = await r.json();
   return {
     id: d.id,
-    direccion: limpiar(d.formattedAddress || d.displayName?.text || ''),
+    direccion: limpiar(d.formattedAddress || ''),
     lat: d.location?.latitude,
     lng: d.location?.longitude,
   };
@@ -46,6 +50,28 @@ async function buscarGoogle(input, sesion) {
     principal: p.structuredFormat?.mainText?.text || p.text?.text,
     secundario: limpiar(p.structuredFormat?.secondaryText?.text || ''),
   }));
+}
+
+async function buscarGeoapify(q) {
+  const params = new URLSearchParams({
+    text: q, lang: 'es', limit: '6', format: 'json',
+    filter: 'countrycode:pe', bias: `proximity:${LIMA.lng},${LIMA.lat}`, apiKey: GEOAPIFY,
+  });
+  const r = await fetch(`https://api.geoapify.com/v1/geocode/autocomplete?${params}`);
+  if (!r.ok) throw new Error(`Geoapify ${r.status}`);
+  const d = await r.json();
+  return (d.results || []).map((x) => {
+    const principal = x.address_line1 || x.name || x.formatted;
+    const secundario = limpiar(x.address_line2 || '');
+    return {
+      id: `geo:${x.place_id}`,
+      principal,
+      secundario,
+      direccion: [principal, secundario].filter(Boolean).join(', '),
+      lat: x.lat,
+      lng: x.lon,
+    };
+  }).filter((x) => x.principal && x.lat != null);
 }
 
 async function buscarPhoton(q) {

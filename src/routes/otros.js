@@ -23,7 +23,7 @@ r.post('/uploads', requireAuth, upload.single('archivo'), async (req, res) => {
   res.status(201).json({ url });
 });
 
-// Buscador de direcciones (Google Places si hay clave; si no, OpenStreetMap)
+// Buscador de direcciones (Google Places, Geoapify u OpenStreetMap según la clave configurada)
 r.get('/lugares/buscar', requireAuth, requireRole('admin'), async (req, res) => {
   try {
     res.json({ proveedor: proveedorLugares(), items: await buscarLugares(req.query.q, req.query.sesion) });
