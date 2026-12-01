@@ -62,7 +62,8 @@ async function buscarGeoapify(q) {
   const d = await r.json();
   return (d.results || []).map((x) => {
     const principal = x.address_line1 || x.name || x.formatted;
-    const secundario = limpiar(x.address_line2 || '');
+    // Geoapify suele repetir el distrito ("Miraflores, Miraflores"): se quitan duplicados
+    const secundario = [...new Set(limpiar(x.address_line2 || '').split(',').map((t) => t.trim()).filter(Boolean))].join(', ');
     return {
       id: `geo:${x.place_id}`,
       principal,
